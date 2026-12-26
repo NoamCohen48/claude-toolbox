@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from capabilities import for_client, for_server
+from disk_changes import DiskChanges
 from documents import Documents, key
 from gradle_model import GradleModel
 from profiles import Profile
@@ -16,6 +17,7 @@ CANCELLED = -32800
 REQUEST_FAILED = -32803
 # These need one file, so are right before the project has loaded.
 SINGLE_FILE = ("textDocument/documentSymbol",)
+EVENTS_LIMIT = 10  # seconds for the server to take in changed files
 STILL_LOADING = "The project is still loading. Retry this request."
 GRADLE_RELOAD = "lsp-assist/gradle-reload"
 GRADLE_EXPORT = "lsp-assist/gradle-export"
@@ -49,6 +51,7 @@ class Hub:
         self.index_initialize = None
         self.clients = set()
         self.documents = Documents(self.notify)
+        self.disk = DiskChanges(root, profile.watched) if profile.watched else None
         self.is_ready = profile.ready is None
         self.held = []
         self.sent = {}  # our id -> Request
@@ -91,6 +94,8 @@ class Hub:
                 if request.client is client and request.id == params["id"]:
                     self.cancel(request)
                     self.answer(request, error=(CANCELLED, "cancelled"))
+        elif method == "workspace/didChangeWatchedFiles" and self.disk:
+            self.send_disk_changes(self.disk.ended(params["changes"]))
         elif method not in ("initialized", "$/setTrace"):
             self.notify(method, params)
 
@@ -101,11 +106,34 @@ class Hub:
             self.answer(request, result=None)
         else:
             self.refresh_gradle()
-            if self.is_ready or request.method in SINGLE_FILE:
+            self.report_disk_changes()
+            if self.can_look_up() or request.method in SINGLE_FILE:
                 self.documents.refresh()
                 self.pass_on(request)
             else:
                 self.hold(request)
+
+    def can_look_up(self) -> bool:
+        return self.is_ready and not (self.disk and self.disk.awaited)
+
+    def report_disk_changes(self) -> None:
+        if not self.disk or not self.can_look_up():
+            return
+        if events := self.disk.batch():
+            self.send_disk_changes(events)
+
+    def send_disk_changes(self, events: list) -> None:
+        self.notify("workspace/didChangeWatchedFiles", {"changes": events})
+        asyncio.get_running_loop().call_later(EVENTS_LIMIT, self.disk_changes_done, self.disk.awaited)
+
+    def disk_changes_done(self, uri: str) -> bool:
+        """Whether this ends the wait for the server to take in changed files."""
+        if not self.disk or not self.disk.is_answer(uri):
+            return False
+        self.report_disk_changes()  # there may be more by now
+        if self.can_look_up():
+            self.release()
+        return True
 
     def on_initialize(self, request: Request) -> None:
         if self.initialize:
@@ -192,7 +220,8 @@ class Hub:
             return
         if self.profile.ready and (ready := self.profile.ready(message)) is not None:
             self.is_ready = ready
-            if ready:
+            self.report_disk_changes()
+            if self.can_look_up():
                 self.release()
         if method is None:
             self.on_answer(message)
@@ -302,6 +331,8 @@ class Hub:
 
     def on_diagnostics(self, message: dict) -> None:
         params = message["params"]
+        if self.disk_changes_done(params["uri"]):
+            return
         params.pop("version", None)  # ours, unknown to clients
         if document := self.documents.open_files.get(key(params["uri"])):
             document.diagnostics = {"method": message["method"], "params": params}

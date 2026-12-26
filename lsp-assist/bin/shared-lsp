@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Join the shared language server for this project, starting it if needed.
 
-Usage: shared-lsp typescript|python|rust|kotlin
+Usage: shared-lsp typescript|python|rust|java|kotlin
 
 LSP_SHARED=0 runs an ordinary, unshared server instead.
 """

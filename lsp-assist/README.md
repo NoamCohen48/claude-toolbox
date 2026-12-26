@@ -20,7 +20,7 @@ references, implementations and callers.
 | Tool | What it does |
 | --- | --- |
 | `refactor` `rename` | Renames a symbol and all its usages, and lists where the old name is left in docs and strings. Undone if it causes errors. |
-| `refactor` `moveFile` | Moves a file and updates imports. TypeScript, JavaScript and Rust. |
+| `refactor` `moveFile` | Moves a file and updates imports. TypeScript, JavaScript, Rust and Java. |
 | `refactor` `listActions`, `applyAction` | What an editor offers at that place: add missing imports, organize imports, extract a function, quick fixes |
 | `refactor` `delete` | Deletes a symbol with its comments if nothing uses it, and lists the uses otherwise |
 | `read_symbol` | Shows the code of one symbol, found by name, or the outline of a file |
@@ -45,6 +45,7 @@ project needs it. It needs Python 3.9 or later and git, on Linux or macOS.
 | TypeScript, JavaScript | `typescript-language-server` | From npm, with Node.js if yours is missing or older than 23 |
 | Python | `pyright-langserver` | The same |
 | Rust | `rust-analyzer` | From its GitHub releases. You need the Rust toolchain yourself. |
+| Java | `jdtls` | Eclipse JDT LS, from Eclipse. You need a JDK 21 or later yourself. |
 | Kotlin | `intellij-server`, then `kotlin-lsp` | From JetBrains, 1.2 GB unpacked. Linux only: on macOS, install it yourself. |
 
 To download them ahead of time, run `bin/lsp-install`, or `bin/lsp-install rust`
@@ -70,6 +71,13 @@ Code uses only one server per file type.
 - Untyped Python and JavaScript can use a symbol in ways no language server sees.
   `delete` lists where the name still appears, so look at that.
 - Python uses the project's `.venv` or `venv` when there is one.
+- Java usages in Kotlin code are invisible to the Java server, and the other way
+  round. `refactor` refuses to change a Java name that also appears in Kotlin files.
+- The Java server loads the project again on each start, as it can miss usages
+  when it relies on what it saved before. It picks a JDK that fits your Gradle
+  version from those installed. Set `JDTLS_JAVA_HOME` to choose the one it runs on.
+- Java code that a build generates in a folder git ignores is only noticed when
+  the server starts.
 - Each git worktree gets its own server, as its files differ.
 - After an update, a server that is already running keeps the old code until it
   stops. To stop them all: `pkill -f lsp-assist/server/daemon.py`.
@@ -119,7 +127,7 @@ reads JSON, so other agents can use it too:
 
 ## Other editors and agents
 
-`bin/shared-lsp kotlin` (or `typescript`, `python`, `rust`) is an ordinary
+`bin/shared-lsp kotlin` (or `typescript`, `python`, `rust`, `java`) is an ordinary
 language server over stdio. Set it as the server command in another editor or
 agent, and it shares the project's server with your Claude Code sessions.
 

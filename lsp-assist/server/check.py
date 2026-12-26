@@ -28,7 +28,15 @@ def diagnostics(client: Client, path: Path) -> list:
     client.open(path)
     if client.language == "typescript":
         return tsserver(client, path)
-    answer = client.call("textDocument/diagnostic", {"textDocument": {"uri": path.as_uri()}})
+    params = {"textDocument": {"uri": path.as_uri()}}
+    if client.language == "java":
+        # JDT LS pushes diagnostics. This request waits for the initial import and
+        # earlier document-open/change jobs before explicitly scheduling validation.
+        client.call("java/extendedDocumentSymbol", params)
+        client.published.pop(path, None)
+        client.notify("java/validateDocument", params)
+        return client.wait_for_diagnostics(path, 15)
+    answer = client.call("textDocument/diagnostic", params)
     return (answer or {}).get("items") or []
 
 

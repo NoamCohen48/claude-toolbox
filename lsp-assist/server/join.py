@@ -5,12 +5,13 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 from install import InstallError, server_command
-from launch import INSIDE, environment
+from launch import INSIDE, environment, java_command
 from profiles import PROFILES, Profile
 
 HELLO = b"ok\n"  # sent by the daemon to each client it has accepted
@@ -19,7 +20,7 @@ START_TIMEOUT = 15
 
 def project_root(profile: Profile, cwd: Path) -> Path:
     """The outermost project folder around cwd in its git checkout, else the
-    checkout (each worktree is its own), else cwd."""
+    checkout (each worktree is its own). Outside git, use a project marker or cwd."""
     marked = cwd
     for folder in (cwd, *cwd.parents):
         if any((folder / name).exists() for name in profile.markers):
@@ -27,7 +28,7 @@ def project_root(profile: Profile, cwd: Path) -> Path:
         if (folder / ".git").exists():
             has_marker = any((marked / name).exists() for name in profile.markers)
             return marked if has_marker else folder
-    return cwd
+    return marked
 
 
 def connect(path: Path):
@@ -119,4 +120,7 @@ def main(language: str) -> None:
             print(f"lsp-assist: not sharing: {error}", file=sys.stderr)
         else:
             bridge(conn)
+    if language == "java":
+        with tempfile.TemporaryDirectory(prefix="lsp-assist-jdtls-") as folder:
+            sys.exit(subprocess.call(java_command(command, Path(folder)), env=environment()))
     os.execve(command[0], command, environment())

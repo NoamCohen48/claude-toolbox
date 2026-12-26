@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install language servers now, instead of when they are first needed.
 
-Usage: lsp-install [typescript|python|rust|kotlin ...]    (all by default)
+Usage: lsp-install [typescript|python|rust|java|kotlin ...]    (all by default)
 
 A server that is already on PATH is used as it is.
 """

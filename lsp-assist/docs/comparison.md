@@ -4,7 +4,7 @@ What Claude Code's built-in `LSP` tool, [Serena](https://github.com/oraios/seren
 and [Pi Lens](https://github.com/apmantza/pi-lens) offer, what `lsp-assist` took
 from them, and what it leaves out and why.
 
-Written on 2026-12-26, for `lsp-assist` 0.3.0.
+Written on 2026-12-26, for `lsp-assist` 0.3.0. Java was added in 0.5.0.
 
 | Compared | Version | How |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ adds a step.
 | --- | --- | --- |
 | More languages | Small for each: a profile, file extensions and a pinned download. Finding how each server says it is ready takes longest. | You use one |
 | Moving a folder | Small for TypeScript and Rust, as their servers support it | Folders move often |
-| Type hierarchy | Small, but of the four servers only Kotlin's has it | Large Kotlin class trees |
+| Type hierarchy | Small, but only the Kotlin and Java servers have it | Large Kotlin class trees |
 | TypeScript 7's own server | Medium. Pi Lens uses it for projects on TypeScript 7; `lsp-assist` uses TypeScript 6 for them, so errors can differ. | The two disagree in practice |
 
 ## Known limits
@@ -171,6 +171,8 @@ adds a step.
   don't offer it.
 - **Rust** errors are those of `rust-analyzer`. `cargo check` finds more.
 - **A Rust type with its own `impl` block** counts as used, so `delete` refuses it.
+- **Mixed Java and Kotlin** projects have two servers that don't see each other's
+  usages. Changes to a Java name that Kotlin mentions are refused.
 - **Kotlin** takes a minute or more each time its server starts, as Gradle sets up
   the project again. Outlines work before that.
 - **macOS** is untested, and Kotlin's server isn't installed there.

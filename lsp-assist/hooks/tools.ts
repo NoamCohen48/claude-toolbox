@@ -1,6 +1,6 @@
 import type { EngineInterface, ToolSpec } from 'claude-code'
 
-const FILE = { type: 'string', description: 'Path of a TypeScript, JavaScript, Python, Rust or Kotlin file' }
+const FILE = { type: 'string', description: 'Path of a TypeScript, JavaScript, Python, Rust, Java or Kotlin file' }
 
 export const TOOLS: ToolSpec[] = [
   {
@@ -9,7 +9,7 @@ export const TOOLS: ToolSpec[] = [
     description: [
       'Changes code through the language server, in every file it affects. Use it instead of editing by hand or with sed.',
       '- rename: a symbol and all its usages. Name it with `symbol`, as declared in `file` (`Outer.name` for a member). Undone if it causes errors. Lists where the old name is left in docs and strings.',
-      '- moveFile: to `newPath`, updating imports. TypeScript, JavaScript and Rust only.',
+      '- moveFile: to `newPath`, updating imports. TypeScript, JavaScript, Rust and Java only.',
       '- listActions: the fixes and refactorings offered for the file, a `symbol` or a `line`, such as adding missing imports, organizing imports or extracting a function.',
       '- applyAction: one of those, by its title.',
       '- delete: a symbol with its comments, only if nothing uses it. Otherwise lists the uses, so it also answers whether something is safe to delete.',

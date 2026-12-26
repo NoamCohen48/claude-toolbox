@@ -5,8 +5,9 @@ from pathlib import Path
 from client import Client, ToolError, path_of, read
 from edits import plan, split_lines
 from reading import candidates
+from java import refuse_if_kotlin_uses
 from refactor import carry_out, mentions
-from symbols import Symbol, extent, locate, on_line, one
+from symbols import Symbol, extent, flat, locate, on_line, one
 
 MAX_OPENED = 40
 MAX_LISTED = 25
@@ -73,6 +74,7 @@ def delete(client: Client, path: Path, name: str, line: int = None) -> str:
             rows.append(f"  ... and {len(found) - MAX_LISTED} more")
         raise ToolError("\n".join([f"`{name}` or a member of it is still used, so nothing was deleted:", *rows]))
 
+    refuse_if_kotlin_uses(client, (member.names[-1] for member in flat([symbol]) if not member.is_local))
     edit = {"changes": {path.as_uri(): [removal(lines, symbol, first, last)]}}
     change = plan(client.root, edit)
     change.lines = {}  # the title has them

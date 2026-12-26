@@ -1,7 +1,7 @@
 /** Finding, in a shell text search, the code symbol it is looking for. */
 
 /** Files a language server covers. */
-const SOURCES = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 'rs', 'kt', 'kts']
+const SOURCES = ['ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'py', 'pyi', 'rs', 'java', 'kt', 'kts']
 
 const KEYWORDS = new Set(
   ('abstract async await case class const data def else enum export extends final from func function import interface ' +
@@ -81,7 +81,7 @@ export const declarations = (output: string, symbols: readonly string[], folder:
   const kinds = symbols.map(symbol => ({
     symbol,
     named: new RegExp(
-      `\\b(?:function\\*?|class|interface|type|enum|namespace|object|typealias|def|fn|struct|trait|fun(?:\\s*<[^>]*>)?)\\s+(?:[\\w<>?, ]+\\.)?${escape(symbol)}(?![\\w$])`,
+      `\\b(?:function\\*?|class|interface|type|enum|record|namespace|object|typealias|def|fn|struct|trait|fun(?:\\s*<[^>]*>)?)\\s+(?:[\\w<>?, ]+\\.)?${escape(symbol)}(?![\\w$])`,
     ),
     // Only at the top level: a local variable is rarely worth a lookup.
     variable: new RegExp(`^(?:[a-z]+(?:\\([a-z]+\\))?\\s+)*(?:const|let|var|val|static)\\s+${escape(symbol)}(?![\\w$])`),

@@ -58,7 +58,7 @@ def candidates(root: Path, name: str, extensions) -> list:
     if found.returncode > 1:
         raise ToolError(f"{root} isn't a git repository, so pass `file`.")
     declared = re.compile(
-        r"\b(function\*?|class|interface|type|enum|namespace|object|typealias|def|fn|struct|trait|fun|const|let|va[lr]|static)"
+        r"\b(function\*?|class|interface|type|enum|record|namespace|object|typealias|def|fn|struct|trait|fun|const|let|va[lr]|static)"
         rf"\s+(<[^>]*>\s*)?([\w<>?]+\.)?{re.escape(last)}(?![\w$])")
     scores = {}
     for row in found.stdout.split("\n"):

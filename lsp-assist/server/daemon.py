@@ -13,7 +13,7 @@ sys.dont_write_bytecode = True
 from join import HELLO
 from hub import Hub
 from gradle_model import GradleModel
-from launch import cache_dir, environment, with_cache
+from launch import cache_dir, environment, forget, with_cache
 from profiles import PROFILES
 from wire import receive
 
@@ -46,6 +46,9 @@ async def main(language: str, root: Path, sock: Path, command: list) -> None:
     print(f"project: {root}", flush=True)
     running = wait_for_previous(sock)  # noqa: F841, keeps the lock
     env = environment(root if language == "kotlin" else None)
+    if language == "java":
+        forget(sock.stem)
+
     async def start():
         return await asyncio.create_subprocess_exec(
             *with_cache(command, sock.stem), cwd=root, limit=LIMIT, env=env,
@@ -99,6 +102,8 @@ async def main(language: str, root: Path, sock: Path, command: list) -> None:
     sock.unlink(missing_ok=True)
     listener.close()
     await stop(process)
+    if language == "java":
+        forget(sock.stem)
     os._exit(0)  # drops any client still connected
 
 

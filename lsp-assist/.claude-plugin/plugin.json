@@ -1,6 +1,6 @@
 {
   "name": "lsp-assist",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Gets Claude to use language servers, adds renaming and other refactorings, and shares one server between sessions.",
   "author": {
     "name": "noamc"
@@ -36,6 +36,14 @@
       "args": ["rust"],
       "extensionToLanguage": {
         ".rs": "rust"
+      },
+      "startupTimeout": 900000
+    },
+    "java": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/shared-lsp",
+      "args": ["java"],
+      "extensionToLanguage": {
+        ".java": "java"
       },
       "startupTimeout": 900000
     },

@@ -74,8 +74,9 @@ def download(name: str, unpack) -> Path:
     return install(name, entry["version"], fill)
 
 
-def untar(archive: Path, folder: Path) -> None:
-    subprocess.run(["tar", "-xzf", archive, "-C", folder, "--strip-components=1"], check=True)
+def untar(archive: Path, folder: Path, strip_components: int = 1) -> None:
+    subprocess.run(["tar", "-xzf", archive, "-C", folder, f"--strip-components={strip_components}"],
+                   check=True)
 
 
 def gunzip(archive: Path, folder: Path) -> None:
@@ -114,6 +115,8 @@ INSTALLERS = {
     "typescript": lambda: node_server("typescript-language-server"),
     "python": lambda: node_server("pyright-langserver"),
     "rust": lambda: [str(download("rust-analyzer", gunzip) / "rust-analyzer")],
+    "java": lambda: [str(download("jdtls", lambda archive, folder:
+                                 untar(archive, folder, strip_components=0)) / "bin/jdtls")],
     "kotlin": lambda: [str(download("kotlin", untar) / "bin/intellij-server")],
 }
 

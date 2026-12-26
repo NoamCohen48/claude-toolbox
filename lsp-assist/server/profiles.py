@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+from jdks import java_options
+
 
 @dataclass(frozen=True)
 class Profile:
@@ -22,6 +24,8 @@ class Profile:
     ready: Optional[Callable[[dict], Optional[bool]]] = None
     # The settings the server asks for, by section, for a project folder.
     settings: Callable[[Path], dict] = lambda root: {}
+    # For a server that doesn't watch the disk: endings of the files to report.
+    watched: tuple = ()
 
 
 def pyright_ready(message: dict) -> Optional[bool]:
@@ -46,6 +50,12 @@ def rust_ready(message: dict) -> Optional[bool]:
     return message["params"]["quiescent"]
 
 
+def java_ready(message: dict) -> Optional[bool]:
+    if message.get("method") == "language/status" and message["params"].get("type") == "ServiceReady":
+        return True
+    return None
+
+
 def kotlin_ready(message: dict) -> Optional[bool]:
     return True if message.get("method") == "intellij/ready-for-test" else None
 
@@ -66,6 +76,14 @@ PROFILES = {
         command=["rust-analyzer"],
         markers=("Cargo.toml",),
         ready=rust_ready,
+    ),
+    "java": Profile(
+        command=["jdtls"],
+        markers=("pom.xml", "settings.gradle", "settings.gradle.kts",
+                 "build.gradle", "build.gradle.kts", ".project"),
+        options=java_options(),
+        watched=(".java", ".gradle", ".gradle.kts", ".properties", ".versions.toml", "pom.xml"),
+        ready=java_ready,
     ),
     # Its own --multi-client mode loads the project again for every client.
     "kotlin": Profile(

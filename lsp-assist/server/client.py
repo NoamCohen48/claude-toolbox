@@ -6,7 +6,6 @@ from urllib.parse import unquote, urlparse
 
 from install import server_command
 from join import join_or_start
-from profiles import PROFILES
 
 LOADING_LIMIT = 240
 
@@ -30,13 +29,13 @@ def read(path: Path) -> str:
 
 class Client:
     def __init__(self, language: str, root: Path, language_ids: dict, patience: float = None):
-        profile = PROFILES[language]
         self.language = language
         self.root = root
         self.language_ids = language_ids  # by file extension
         self.texts = {}  # path -> the text the server has
         self.last_id = 0
         self.edits = []  # sent by the server while it runs a command
+        self.published = {}  # latest diagnostic notification for an open file
         self.conn = join_or_start(language, root, server_command(language))
         self.conn.settimeout(patience)
         self.stream = self.conn.makefile("rb")
@@ -72,21 +71,44 @@ class Client:
             raise ToolError("The language server is still loading this project. "
                             "For now, read the file directly.") from error
 
+    def read_message(self) -> dict:
+        length = 0
+        while (line := self.stream.readline()).strip():
+            name, _, value = line.partition(b":")
+            if name.lower() == b"content-length":
+                length = int(value)
+        if not line:
+            raise ToolError("The language server stopped.")
+        message = json.loads(self.stream.read(length))
+        if message.get("method") == "workspace/applyEdit":
+            self.edits.append(message["params"]["edit"])
+        elif message.get("method") == "textDocument/publishDiagnostics":
+            params = message["params"]
+            self.published[path_of(params["uri"])] = params["diagnostics"]
+        return message
+
     def next_answer(self) -> dict:
         """The answer to the last request."""
         while True:
-            length = 0
-            while (line := self.stream.readline()).strip():
-                name, _, value = line.partition(b":")
-                if name.lower() == b"content-length":
-                    length = int(value)
-            if not line:
-                raise ToolError("The language server stopped.")
-            message = json.loads(self.stream.read(length))
-            if message.get("method") == "workspace/applyEdit":
-                self.edits.append(message["params"]["edit"])
-            elif message.get("id") == self.last_id and "method" not in message:
+            message = self.read_message()
+            if message.get("id") == self.last_id and "method" not in message:
                 return message
+
+    def wait_for_diagnostics(self, path: Path, seconds: float) -> list:
+        timeout = self.conn.gettimeout()
+        deadline = time.monotonic() + seconds
+        try:
+            while path not in self.published:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                self.conn.settimeout(remaining if timeout is None else min(timeout, remaining))
+                self.read_message()
+            return self.published[path]
+        except TimeoutError as error:
+            raise ToolError(f"The language server reported nothing for {path.name} in time.") from error
+        finally:
+            self.conn.settimeout(timeout)
 
     # Documents
 

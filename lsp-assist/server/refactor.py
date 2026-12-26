@@ -5,6 +5,7 @@ from pathlib import Path
 from check import described, diagnostics, errors
 from client import Client, ToolError
 from edits import Plan, ask_for_edit, check_inside, plan, split_lines
+from java import check_package, folder_for, refuse_if_kotlin_uses
 from symbols import locate
 
 MAX_CHECKED = 20
@@ -26,12 +27,16 @@ def carry_out(client: Client, change: Plan, title: str, keep_errors: bool = True
     moved = dict(change.moves)
     later = [moved.get(path, path) for path in now]
     old_keys = {(str(moved.get(Path(path), path)), *rest) for path, *rest in old_errors}
-    fresh = [found for key, found in errors(client, later).items() if key not in old_keys]
-    problems = ["  " + described(root, path, item) for path, item in fresh]
-    if fresh and not keep_errors:
-        change.undo(change.moves)
-        client.written([(new, old) for old, new in change.moves], change.before)
-        raise ToolError("\n".join(["This would cause new errors, so nothing was changed:", *problems]))
+    try:
+        fresh = [found for key, found in errors(client, later).items() if key not in old_keys]
+        problems = ["  " + described(root, path, item) for path, item in fresh]
+        if fresh and not keep_errors:
+            raise ToolError("\n".join(["This would cause new errors, so nothing was changed:", *problems]))
+    except ToolError:
+        if not keep_errors:
+            change.undo(change.moves)
+            client.written([(new, old) for old, new in change.moves], change.before)
+        raise
 
     report = [title]
     report += [f"  {old.relative_to(root)} -> {new.relative_to(root)}" for old, new in change.moves]
@@ -62,6 +67,7 @@ def mentions(client: Client, name: str) -> list:
 
 def rename(client: Client, path: Path, symbol: str, new_name: str, line: int = None) -> str:
     spot = locate(client, path, symbol, line)
+    refuse_if_kotlin_uses(client, [symbol.split(".")[-1]])
     edit = ask_for_edit(client, lambda: client.call("textDocument/rename", {
         "textDocument": {"uri": path.as_uri()}, "position": spot, "newName": new_name}))
     change = plan(client.root, edit)
@@ -77,14 +83,23 @@ def rename(client: Client, path: Path, symbol: str, new_name: str, line: int = N
 
 def move_file(client: Client, path: Path, new_path: Path) -> str:
     operations = (client.capabilities.get("workspace") or {}).get("fileOperations") or {}
-    if "willRename" not in operations:
+    # Java's server can do it, but only says so later on.
+    if "willRename" not in operations and client.language != "java":
         raise ToolError(f"The {client.language} server can't update imports for a moved file. Use git mv "
                         "and fix the imports yourself, then run the diagnostics tool.")
     check_inside(client.root, new_path)
+    refuse_if_kotlin_uses(client, [path.stem])
+    with folder_for(client, new_path):
+        return move_with_imports(client, path, new_path)
+
+
+def move_with_imports(client: Client, path: Path, new_path: Path) -> str:
     client.open(path)
     move = {"oldUri": path.as_uri(), "newUri": new_path.as_uri()}
     edit = ask_for_edit(client, lambda: client.call("workspace/willRenameFiles", {"files": [move]}))
     change = plan(client.root, edit)
+    if client.language == "java" and path not in change.texts:
+        check_package(client.texts[path], new_path)
     if path not in change.before:
         change.before[path] = client.texts[path]
     change.moves.append((path, new_path))
@@ -130,6 +145,8 @@ def apply_action(client: Client, path: Path, title: str, symbol: str = None, lin
         action = next((a for a in actions(client, path, symbol, line) if a["title"] == title), None)
         if not action:
             raise ToolError(f"No action is called `{title}` here. List them with listActions.")
+        if symbol and str(action.get("kind")).startswith("refactor"):
+            refuse_if_kotlin_uses(client, [symbol.split(".")[-1]])
         if "edit" not in action and "data" in action and not action.get("command"):
             action = client.call("codeAction/resolve", action)
         if action.get("edit"):
