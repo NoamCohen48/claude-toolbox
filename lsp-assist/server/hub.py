@@ -1,11 +1,12 @@
 """Routes messages between many clients and one server."""
 import asyncio
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from capabilities import for_client, for_server
 from documents import Documents, key
+from gradle_model import GradleModel
 from profiles import Profile
 from wire import send
 
@@ -16,6 +17,8 @@ REQUEST_FAILED = -32803
 # These need one file, so are right before the project has loaded.
 SINGLE_FILE = ("textDocument/documentSymbol",)
 STILL_LOADING = "The project is still loading. Retry this request."
+GRADLE_RELOAD = "lsp-assist/gradle-reload"
+GRADLE_EXPORT = "lsp-assist/gradle-export"
 
 
 @dataclass(eq=False)
@@ -35,10 +38,15 @@ class Request:
 
 
 class Hub:
-    def __init__(self, profile: Profile, root: Path, server: asyncio.StreamWriter):
+    def __init__(self, profile: Profile, root: Path, server: asyncio.StreamWriter,
+                 gradle: GradleModel = None):
         self.profile = profile
         self.root = root
         self.server = server
+        self.gradle = gradle
+        self.import_tool = None
+        self.reloading = False
+        self.index_initialize = None
         self.clients = set()
         self.documents = Documents(self.notify)
         self.is_ready = profile.ready is None
@@ -91,11 +99,13 @@ class Hub:
             self.on_initialize(request)
         elif request.method == "shutdown":
             self.answer(request, result=None)
-        elif self.is_ready or request.method in SINGLE_FILE:
-            self.documents.refresh()
-            self.pass_on(request)
         else:
-            self.hold(request)
+            self.refresh_gradle()
+            if self.is_ready or request.method in SINGLE_FILE:
+                self.documents.refresh()
+                self.pass_on(request)
+            else:
+                self.hold(request)
 
     def on_initialize(self, request: Request) -> None:
         if self.initialize:
@@ -105,18 +115,33 @@ class Hub:
         if len(self.awaiting_initialize) > 1 or self.last_id:
             return
         params = request.params
+        options = params.get("initializationOptions") or {}
+        if self.gradle:
+            if options:
+                self.gradle = None  # explicit editor configuration takes precedence
+            else:
+                options = self.gradle.options()
         self.last_id += 1
         uri = self.root.as_uri()
-        send(self.server, {"id": self.last_id, "method": "initialize", "params": {
+        message = {"id": self.last_id, "method": "initialize", "params": {
             **params,
             "processId": os.getpid(),
             "rootPath": str(self.root),
             "rootUri": uri,
             "workspaceFolders": [{"uri": uri, "name": self.root.name}],
             "initializationOptions": {
-                **(params.get("initializationOptions") or {}), **self.profile.options},
+                **options, **self.profile.options},
             "capabilities": for_server(params.get("capabilities") or {}),
-        }})
+        }}
+        if self.gradle and "fromWorkspace" in options:
+            self.index_initialize = message
+        send(self.server, message)
+
+    def restart_without_index_copy(self, server: asyncio.StreamWriter) -> None:
+        message, self.index_initialize = self.index_initialize, None
+        message["params"]["initializationOptions"].pop("fromWorkspace")
+        self.server = server
+        send(self.server, message)
 
     # To the server
 
@@ -163,6 +188,8 @@ class Hub:
 
     def from_server(self, message: dict) -> None:
         method = message.get("method")
+        if self.gradle and self.gradle_message(message):
+            return
         if self.profile.ready and (ready := self.profile.ready(message)) is not None:
             self.is_ready = ready
             if ready:
@@ -174,6 +201,71 @@ class Hub:
         elif method == "textDocument/publishDiagnostics":
             self.on_diagnostics(message)
         # Progress, logs and popups concern no client in particular.
+
+    def refresh_gradle(self) -> None:
+        if self.is_ready and self.gradle and self.gradle.cached is not None:
+            if self.gradle.outdated():
+                self.reload_gradle()
+
+    def reload_gradle(self) -> None:
+        self.is_ready = False
+        self.reloading = True
+        self.import_tool = None
+        self.gradle.cached = None
+        self.gradle.key = self.gradle.fingerprint()
+        for document in self.documents.open_files.values():
+            document.diagnostics = None
+        self.to_server({"id": GRADLE_RELOAD, "method": "intellij/reloadWorkspace",
+                        "params": {"initializationOptions": {}}})
+
+    def gradle_message(self, message: dict) -> bool:
+        method = message.get("method")
+        if method == "intellij/workspaceImportState":
+            params = message["params"]
+            if params.get("phase") == "FINISHED":
+                folders = params.get("folders", [])
+                if folders and all(folder.get("status") == "SUCCESS" for folder in folders):
+                    tools = {folder.get("tool") for folder in folders}
+                    self.import_tool = next(iter(tools)) if len(tools) == 1 else None
+        elif method == "intellij/ready-for-test":
+            if self.reloading:
+                return True
+            if self.gradle.cached is not None:
+                if self.import_tool != "json" or self.gradle.outdated():
+                    self.reload_gradle()
+                    return True
+                if self.gradle.index:
+                    self.gradle.index.ready(self.gradle.cached_model)
+            elif self.import_tool == "gradle":
+                self.export_gradle()
+        elif method is None and message.get("id") == GRADLE_RELOAD:
+            self.reloading = False
+            if "error" not in message and self.import_tool == "gradle":
+                self.is_ready = True
+                self.release()
+                self.export_gradle()
+            else:
+                print("Kotlin: Gradle reload failed. Restart the language server to retry.", flush=True)
+            return True
+        elif method is None and message.get("id") == GRADLE_EXPORT:
+            if "error" not in message:
+                try:
+                    self.gradle.exported()
+                except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+                    print(f"Kotlin: could not save Gradle model: {error}", flush=True)
+            return True
+        return False
+
+    def export_gradle(self) -> None:
+        if not self.gradle.key:
+            return
+        try:
+            arguments = self.gradle.start_export()
+        except OSError as error:
+            print(f"Kotlin: could not prepare Gradle model export: {error}", flush=True)
+            return
+        self.to_server({"id": GRADLE_EXPORT, "method": "workspace/executeCommand",
+                        "params": {"command": "exportWorkspace", "arguments": arguments}})
 
     def on_answer(self, message: dict) -> None:
         body = {k: message[k] for k in ("result", "error") if k in message}
@@ -196,6 +288,9 @@ class Hub:
 
     def on_initialized(self, body: dict) -> None:
         self.initialize = body = for_client(body)
+        self.index_initialize = None
+        if self.gradle and self.gradle.index:
+            self.gradle.index.initialized(body)
         self.is_initialized = True
         for request in self.awaiting_initialize:
             send(request.client.writer, {"id": request.id, **body})

@@ -69,6 +69,29 @@ class HubTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.a.writer.take()[0]["id"], 7)
         self.assertEqual(self.b.writer.take()[0]["result"], {"capabilities": {}})
 
+    async def test_a_failed_index_copy_replays_initialization_to_a_new_server(self):
+        class Gradle:
+            index = None
+
+            def options(self):
+                return {"projects": [{"type": "json", "path": "file:///workspace.json"}],
+                        "fromWorkspace": "file:///source"}
+
+        self.hub.gradle = Gradle()
+        self.ask(self.a, 7, "initialize")
+        first, = self.server.take()
+        self.assertIn("fromWorkspace", first["params"]["initializationOptions"])
+        self.open(self.a)
+        replacement = Pipe()
+        self.hub.restart_without_index_copy(replacement)
+        retry, = replacement.take()
+        self.assertNotIn("fromWorkspace", retry["params"]["initializationOptions"])
+        self.assertIn("projects", retry["params"]["initializationOptions"])
+        self.hub.from_server({"id": retry["id"], "result": {"capabilities": {}}})
+        self.assertEqual(self.a.writer.take()[0]["id"], 7)
+        self.assertEqual([m["method"] for m in replacement.take()],
+                         ["initialized", "textDocument/didOpen"])
+
     async def test_a_first_client_that_leaves_does_not_block_the_next(self):
         self.ask(self.a, 7, "initialize")
         self.hub.leave(self.a)

@@ -12,7 +12,8 @@ sys.dont_write_bytecode = True
 
 from join import HELLO
 from hub import Hub
-from launch import environment, with_cache
+from gradle_model import GradleModel
+from launch import cache_dir, environment, with_cache
 from profiles import PROFILES
 from wire import receive
 
@@ -27,15 +28,33 @@ def wait_for_previous(sock: Path):
     return running  # locked until this process ends
 
 
+async def stop(process) -> None:
+    if process.returncode is None:
+        try:
+            process.terminate()
+        except ProcessLookupError:
+            pass
+    try:
+        await asyncio.wait_for(process.wait(), 5)
+    except asyncio.TimeoutError:
+        process.kill()
+        await process.wait()
+
+
 async def main(language: str, root: Path, sock: Path, command: list) -> None:
     profile = PROFILES[language]
     print(f"project: {root}", flush=True)
     running = wait_for_previous(sock)  # noqa: F841, keeps the lock
-    process = await asyncio.create_subprocess_exec(
-        *with_cache(command, sock.stem), cwd=root, limit=LIMIT, env=environment(),
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-    )
-    hub = Hub(profile, root, process.stdin)
+    env = environment(root if language == "kotlin" else None)
+    async def start():
+        return await asyncio.create_subprocess_exec(
+            *with_cache(command, sock.stem), cwd=root, limit=LIMIT, env=env,
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        )
+
+    process = await start()
+    gradle = GradleModel.open(root, cache_dir(sock.stem), command, env) if language == "kotlin" else None
+    hub = Hub(profile, root, process.stdin, gradle)
     empty_since = asyncio.get_running_loop().time()
 
     async def serve(reader, writer):
@@ -57,8 +76,19 @@ async def main(language: str, root: Path, sock: Path, command: list) -> None:
             await asyncio.sleep(min(IDLE, 5))
 
     async def pump():
-        while message := await receive(process.stdout):
-            hub.from_server(message)
+        nonlocal process
+        while True:
+            while message := await receive(process.stdout):
+                pending = hub.index_initialize
+                if pending and message.get("id") == pending["id"] and "error" in message:
+                    break
+                hub.from_server(message)
+            if not hub.index_initialize:
+                return
+            print("Kotlin: index copy failed, starting without it", flush=True)
+            await stop(process)
+            process = await start()
+            hub.restart_without_index_copy(process.stdin)
 
     sock.unlink(missing_ok=True)
     listener = await asyncio.start_unix_server(serve, sock, limit=LIMIT)
@@ -68,12 +98,7 @@ async def main(language: str, root: Path, sock: Path, command: list) -> None:
     )
     sock.unlink(missing_ok=True)
     listener.close()
-    if process.returncode is None:
-        process.terminate()
-        try:
-            await asyncio.wait_for(process.wait(), 5)
-        except asyncio.TimeoutError:
-            process.kill()
+    await stop(process)
     os._exit(0)  # drops any client still connected
 
 
