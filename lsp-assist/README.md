@@ -81,6 +81,9 @@ Code uses only one server per file type.
 - Each git worktree gets its own server, as its files differ.
 - After an update, a server that is already running keeps the old code until it
   stops. To stop them all: `pkill -f lsp-assist/server/daemon.py`.
+- A Kotlin index takes about 1 GB per checkout, in `~/.cache/JetBrains`. When a
+  server starts, the indexes of checkouts that no longer exist are removed. That
+  covers those `lsp-assist` has opened since 0.6.0.
 - Logs are in `$XDG_RUNTIME_DIR/lsp-assist`, or `~/.cache/lsp-assist/run`.
 
 ## Kotlin Gradle model cache

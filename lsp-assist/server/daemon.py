@@ -6,10 +6,12 @@ import asyncio
 import fcntl
 import os
 import sys
+import threading
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
+from cleanup import clean, note
 from join import HELLO
 from hub import Hub
 from gradle_model import GradleModel
@@ -58,6 +60,11 @@ async def main(language: str, root: Path, sock: Path, command: list) -> None:
     process = await start()
     gradle = GradleModel.open(root, cache_dir(sock.stem), command, env) if language == "kotlin" else None
     hub = Hub(profile, root, process.stdin, gradle)
+    cache = cache_dir(sock.stem).parent
+    if language in ("java", "kotlin"):
+        note(cache, sock.stem, root)
+        hub.on_index = lambda index: note(cache, sock.stem, root, index)
+    threading.Thread(target=clean, args=(cache, sock.parent), daemon=True).start()
     empty_since = asyncio.get_running_loop().time()
 
     async def serve(reader, writer):

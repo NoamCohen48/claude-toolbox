@@ -34,7 +34,7 @@ def databases(directory: Path) -> list:
     return [marker.parent for marker in directory.glob("rocks/v*/CURRENT") if marker.is_file()]
 
 
-def can_copy(directory: Path) -> bool:
+def is_unused(directory: Path) -> bool:
     versions = databases(directory)
     for version in versions:
         try:
@@ -89,7 +89,7 @@ class WorktreeIndex:
                 if entry["model"] != model or entry["root"] not in worktrees:
                     continue
                 root = Path(entry["root"])
-                if root != self.root and root.is_dir() and can_copy(Path(entry["indexDir"])):
+                if root != self.root and root.is_dir() and is_unused(Path(entry["indexDir"])):
                     sources.append((marker.stat().st_mtime_ns, root))
             except (OSError, ValueError, TypeError, KeyError):
                 continue

@@ -23,6 +23,13 @@ GRADLE_RELOAD = "lsp-assist/gradle-reload"
 GRADLE_EXPORT = "lsp-assist/gradle-export"
 
 
+def index_folder(answer: dict):
+    """Where Kotlin's server says it keeps its index."""
+    experimental = ((answer.get("result") or {}).get("capabilities") or {}).get("experimental")
+    index = experimental.get("indexDir") if isinstance(experimental, dict) else None
+    return index if isinstance(index, str) else None
+
+
 @dataclass(eq=False)
 class Client:
     writer: asyncio.StreamWriter
@@ -46,6 +53,7 @@ class Hub:
         self.root = root
         self.server = server
         self.gradle = gradle
+        self.on_index = None  # called with the folder of the server's index
         self.import_tool = None
         self.reloading = False
         self.index_initialize = None
@@ -318,6 +326,8 @@ class Hub:
     def on_initialized(self, body: dict) -> None:
         self.initialize = body = for_client(body)
         self.index_initialize = None
+        if self.on_index and (index := index_folder(body)):
+            self.on_index(index)
         if self.gradle and self.gradle.index:
             self.gradle.index.initialized(body)
         self.is_initialized = True
