@@ -1,0 +1,13 @@
+{
+  "artifacts": {
+    "from": "mcp:claude-artifacts",
+    "trigger": "Artifacts are private web pages on claude.ai, and the default place for any page, dashboard, chart page, visual explainer, interactive tool, tracker, slide deck, whiteboard or small app that is not part of a codebase, and for any write-up other people will read, even when phrased as a question. When a request asks for one of these, do this before opening any design or chart skill and before writing a file, without waiting to be asked for an artifact.",
+    "note": "The artifact tools are deferred. Load the ones you need in one ToolSearch call:\n- New page: select:mcp__claude-artifacts__guide,mcp__claude-artifacts__publish_files\n- Change a page: select:mcp__claude-artifacts__read_artifact,mcp__claude-artifacts__edit_version,mcp__claude-artifacts__publish_files\n- Find a page: select:mcp__claude-artifacts__list_artifacts,mcp__claude-artifacts__get_artifact",
+    "deferTools": ["Artifact", "mcp__claude-artifacts__*"]
+  },
+  "chrome": {
+    "from": "mcp:claude-in-chrome",
+    "trigger": "Controls the user's real Chrome, with their own sign-ins.",
+    "skill": "claude-in-chrome"
+  }
+}

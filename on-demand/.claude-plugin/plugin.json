@@ -1,0 +1,10 @@
+{
+  "name": "on-demand",
+  "version": "0.3.0",
+  "description": "Moves instructions you choose out of the context and leaves a short trigger, so Claude loads them only when needed.",
+  "author": {
+    "name": "noamc"
+  },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
