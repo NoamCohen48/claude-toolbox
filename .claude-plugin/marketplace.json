@@ -11,6 +11,11 @@
       "description": "Move instructions you choose out of the context until Claude needs them."
     },
     {
+      "name": "lsp-assist",
+      "source": "./lsp-assist",
+      "description": "Get Claude to use language servers, with renaming and other refactorings. Needs Python."
+    },
+    {
       "name": "skill-folders",
       "source": {
         "source": "github",

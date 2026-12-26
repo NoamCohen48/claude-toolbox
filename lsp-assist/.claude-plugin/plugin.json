@@ -1,0 +1,52 @@
+{
+  "name": "lsp-assist",
+  "version": "0.3.0",
+  "description": "Gets Claude to use language servers, adds renaming and other refactorings, and shares one server between sessions.",
+  "author": {
+    "name": "noamc"
+  },
+  "license": "MIT",
+  "lspServers": {
+    "typescript": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/shared-lsp",
+      "args": ["typescript"],
+      "extensionToLanguage": {
+        ".ts": "typescript",
+        ".tsx": "typescriptreact",
+        ".mts": "typescript",
+        ".cts": "typescript",
+        ".js": "javascript",
+        ".jsx": "javascriptreact",
+        ".mjs": "javascript",
+        ".cjs": "javascript"
+      },
+      "startupTimeout": 900000
+    },
+    "python": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/shared-lsp",
+      "args": ["python"],
+      "extensionToLanguage": {
+        ".py": "python",
+        ".pyi": "python"
+      },
+      "startupTimeout": 900000
+    },
+    "rust": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/shared-lsp",
+      "args": ["rust"],
+      "extensionToLanguage": {
+        ".rs": "rust"
+      },
+      "startupTimeout": 900000
+    },
+    "kotlin": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/shared-lsp",
+      "args": ["kotlin"],
+      "extensionToLanguage": {
+        ".kt": "kotlin",
+        ".kts": "kotlin"
+      },
+      "startupTimeout": 900000
+    }
+  }
+}

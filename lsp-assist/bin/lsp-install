@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Install language servers now, instead of when they are first needed.
+
+Usage: lsp-install [typescript|python|rust|kotlin ...]    (all by default)
+
+A server that is already on PATH is used as it is.
+"""
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+
+from install import InstallError, server_command
+from profiles import PROFILES
+
+languages = sys.argv[1:] or list(PROFILES)
+if unknown := [name for name in languages if name not in PROFILES]:
+    sys.exit(f"unknown: {', '.join(unknown)}. Choose from {', '.join(PROFILES)}.")
+failed = False
+for language in languages:
+    try:
+        print(f"{language}: {' '.join(server_command(language))}")
+    except InstallError as error:
+        failed = True
+        print(f"{language}: {error}", file=sys.stderr)
+sys.exit(failed)

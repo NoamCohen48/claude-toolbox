@@ -1,0 +1,237 @@
+"""Routes messages between many clients and one server."""
+import asyncio
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from capabilities import for_client, for_server
+from documents import Documents, key
+from profiles import Profile
+from wire import send
+
+HOLD_LIMIT = 50  # Claude Code drops a request after 60 seconds
+CONTENT_MODIFIED = -32801
+CANCELLED = -32800
+REQUEST_FAILED = -32803
+# These need one file, so are right before the project has loaded.
+SINGLE_FILE = ("textDocument/documentSymbol",)
+STILL_LOADING = "The project is still loading. Retry this request."
+
+
+@dataclass(eq=False)
+class Client:
+    writer: asyncio.StreamWriter
+
+
+@dataclass(eq=False)
+class Request:
+    client: Client
+    id: object  # the client's own id
+    method: str
+    params: object
+    retries: int = 3
+    sent_as: int = None
+    timer: asyncio.TimerHandle = None
+
+
+class Hub:
+    def __init__(self, profile: Profile, root: Path, server: asyncio.StreamWriter):
+        self.profile = profile
+        self.root = root
+        self.server = server
+        self.clients = set()
+        self.documents = Documents(self.notify)
+        self.is_ready = profile.ready is None
+        self.held = []
+        self.sent = {}  # our id -> Request
+        self.last_id = 0
+        self.initialize = None  # the server's answer, for later clients
+        self.awaiting_initialize = []
+        self.is_initialized = False
+        self.early = []  # messages for the server before it is initialized
+
+    def join(self, writer) -> Client:
+        client = Client(writer)
+        self.clients.add(client)
+        return client
+
+    def leave(self, client: Client) -> None:
+        self.clients.discard(client)
+        self.documents.left(client)
+        self.awaiting_initialize = [r for r in self.awaiting_initialize if r.client is not client]
+        for request in [r for r in [*self.held, *self.sent.values()] if r.client is client]:
+            self.cancel(request)
+
+    # From a client
+
+    def from_client(self, client: Client, message: dict) -> None:
+        method, params = message.get("method"), message.get("params")
+        if method is None:
+            return  # an answer to a request we never pass on
+        if "id" in message:
+            self.on_request(Request(client, message["id"], method, params))
+        elif method == "textDocument/didOpen":
+            document = self.documents.opened(client, params)
+            if document.diagnostics:
+                send(client.writer, document.diagnostics)
+        elif method == "textDocument/didChange":
+            self.documents.changed(params)
+        elif method == "textDocument/didClose":
+            self.documents.closed(client, params["textDocument"]["uri"])
+        elif method == "$/cancelRequest":
+            for request in [*self.held, *self.sent.values()]:
+                if request.client is client and request.id == params["id"]:
+                    self.cancel(request)
+                    self.answer(request, error=(CANCELLED, "cancelled"))
+        elif method not in ("initialized", "$/setTrace"):
+            self.notify(method, params)
+
+    def on_request(self, request: Request) -> None:
+        if request.method == "initialize":
+            self.on_initialize(request)
+        elif request.method == "shutdown":
+            self.answer(request, result=None)
+        elif self.is_ready or request.method in SINGLE_FILE:
+            self.documents.refresh()
+            self.pass_on(request)
+        else:
+            self.hold(request)
+
+    def on_initialize(self, request: Request) -> None:
+        if self.initialize:
+            send(request.client.writer, {"id": request.id, **self.initialize})
+            return
+        self.awaiting_initialize.append(request)
+        if len(self.awaiting_initialize) > 1 or self.last_id:
+            return
+        params = request.params
+        self.last_id += 1
+        uri = self.root.as_uri()
+        send(self.server, {"id": self.last_id, "method": "initialize", "params": {
+            **params,
+            "processId": os.getpid(),
+            "rootPath": str(self.root),
+            "rootUri": uri,
+            "workspaceFolders": [{"uri": uri, "name": self.root.name}],
+            "initializationOptions": {
+                **(params.get("initializationOptions") or {}), **self.profile.options},
+            "capabilities": for_server(params.get("capabilities") or {}),
+        }})
+
+    # To the server
+
+    def notify(self, method: str, params) -> None:
+        self.to_server({"method": method, "params": params})
+
+    def to_server(self, message: dict) -> None:
+        if self.is_initialized:
+            send(self.server, message)
+        else:
+            self.early.append(message)
+
+    def pass_on(self, request: Request) -> None:
+        self.last_id += 1
+        request.sent_as = self.last_id
+        self.sent[self.last_id] = request
+        self.to_server({"id": self.last_id, "method": request.method, "params": request.params})
+
+    def hold(self, request: Request) -> None:
+        self.held.append(request)
+        request.timer = asyncio.get_running_loop().call_later(HOLD_LIMIT, self.give_up, request)
+
+    def give_up(self, request: Request) -> None:
+        if request in self.held:
+            self.held.remove(request)
+            self.answer(request, error=(REQUEST_FAILED, STILL_LOADING))
+
+    def release(self) -> None:
+        held, self.held = self.held, []
+        if held:
+            self.documents.refresh()
+        for request in held:
+            request.timer.cancel()
+            self.pass_on(request)
+
+    def cancel(self, request: Request) -> None:
+        if request in self.held:
+            self.held.remove(request)
+            request.timer.cancel()
+        elif self.sent.pop(request.sent_as, None):
+            self.notify("$/cancelRequest", {"id": request.sent_as})
+
+    # From the server
+
+    def from_server(self, message: dict) -> None:
+        method = message.get("method")
+        if self.profile.ready and (ready := self.profile.ready(message)) is not None:
+            self.is_ready = ready
+            if ready:
+                self.release()
+        if method is None:
+            self.on_answer(message)
+        elif "id" in message:
+            self.answer_server(message)
+        elif method == "textDocument/publishDiagnostics":
+            self.on_diagnostics(message)
+        # Progress, logs and popups concern no client in particular.
+
+    def on_answer(self, message: dict) -> None:
+        body = {k: message[k] for k in ("result", "error") if k in message}
+        if not self.is_initialized:
+            self.on_initialized(body)
+            return
+        request = self.sent.pop(message["id"], None)
+        if not request:
+            return
+        # A file changed while the server was working on it.
+        if body.get("error", {}).get("code") == CONTENT_MODIFIED and request.retries:
+            request.retries -= 1
+            asyncio.get_running_loop().call_later(0.3, self.retry, request)
+            return
+        send(request.client.writer, {"id": request.id, **body})
+
+    def retry(self, request: Request) -> None:
+        if request.client in self.clients:
+            self.on_request(request)
+
+    def on_initialized(self, body: dict) -> None:
+        self.initialize = body = for_client(body)
+        self.is_initialized = True
+        for request in self.awaiting_initialize:
+            send(request.client.writer, {"id": request.id, **body})
+        self.awaiting_initialize = []
+        self.notify("initialized", {})
+        early, self.early = self.early, []
+        for message in early:
+            self.to_server(message)
+
+    def on_diagnostics(self, message: dict) -> None:
+        params = message["params"]
+        params.pop("version", None)  # ours, unknown to clients
+        if document := self.documents.open_files.get(key(params["uri"])):
+            document.diagnostics = {"method": message["method"], "params": params}
+            for client in document.clients:
+                send(client.writer, document.diagnostics)
+
+    def answer_server(self, message: dict) -> None:
+        result = None
+        if message["method"] == "workspace/configuration":
+            settings = self.profile.settings(self.root)
+            result = [settings.get(item.get("section")) for item in message["params"]["items"]]
+        elif message["method"] == "workspace/applyEdit":
+            result = {"applied": self.hand_over_edit(message["params"])}
+        send(self.server, {"id": message["id"], "result": result})
+
+    def hand_over_edit(self, params: dict) -> bool:
+        """Give an edit that a command makes to the client that ran the command."""
+        for request in self.sent.values():
+            if request.method == "workspace/executeCommand":
+                send(request.client.writer, {"method": "workspace/applyEdit", "params": params})
+                return True
+        return False
+
+    # To a client
+
+    def answer(self, request: Request, result=None, error=None) -> None:
+        body = {"error": {"code": error[0], "message": error[1]}} if error else {"result": result}
+        send(request.client.writer, {"id": request.id, **body})
