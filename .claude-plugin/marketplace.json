@@ -1,0 +1,30 @@
+{
+  "name": "claude-toolbox",
+  "owner": {
+    "name": "noamc"
+  },
+  "description": "Noam's plugins for Claude Code.",
+  "plugins": [
+    {
+      "name": "on-demand",
+      "source": "./on-demand",
+      "description": "Move instructions you choose out of the context until Claude needs them."
+    },
+    {
+      "name": "skill-folders",
+      "source": {
+        "source": "github",
+        "repo": "NoamCohen48/skill-folders"
+      },
+      "description": "Group skills into folders Claude opens on demand."
+    },
+    {
+      "name": "mcp-hub",
+      "source": {
+        "source": "github",
+        "repo": "NoamCohen48/mcp-hub"
+      },
+      "description": "Start MCP servers only when the model needs them. Needs Bun."
+    }
+  ]
+}
