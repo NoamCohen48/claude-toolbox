@@ -5,6 +5,7 @@ Stops LSP_SHARED_IDLE seconds (default 900) after the last client leaves.
 import asyncio
 import fcntl
 import os
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -57,6 +58,9 @@ async def main(language: str, root: Path, sock: Path, command: list) -> None:
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         )
 
+    # Dying at once would leave the server busy in a folder that the next one uses.
+    told_to_stop = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, told_to_stop.set)
     process = await start()
     gradle = GradleModel.open(root, cache_dir(sock.stem), command, env) if language == "kotlin" else None
     hub = Hub(profile, root, process.stdin, gradle)
@@ -103,7 +107,7 @@ async def main(language: str, root: Path, sock: Path, command: list) -> None:
     sock.unlink(missing_ok=True)
     listener = await asyncio.start_unix_server(serve, sock, limit=LIMIT)
     await asyncio.wait(
-        [asyncio.create_task(until_idle()), asyncio.create_task(pump())],
+        [asyncio.create_task(wait) for wait in (until_idle(), pump(), told_to_stop.wait())],
         return_when=asyncio.FIRST_COMPLETED,
     )
     sock.unlink(missing_ok=True)
