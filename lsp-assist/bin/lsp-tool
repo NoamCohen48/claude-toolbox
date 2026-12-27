@@ -4,6 +4,7 @@
 Usage: lsp-tool refactor <<< '{"operation": "rename", "file": "a.ts", "symbol": "f", "newName": "g"}'
        lsp-tool read_symbol <<< '{"symbol": "Store.load"}'    # with "file" alone: its outline
        lsp-tool diagnostics <<< '{"files": ["a.ts"]}'         # {}: what git says changed
+       lsp-tool unseen_usages <<< '{"file": "A.kt", "line": 1, "character": 5}'
 """
 import sys
 from pathlib import Path

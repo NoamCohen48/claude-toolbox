@@ -4,6 +4,7 @@ import { assist } from './assist'
 import type { Session } from './assist'
 import { withoutTool } from './notes'
 import { TOOLS, argumentsOf, runTool } from './tools'
+import { listsUsages, unseen } from './unseen'
 
 const WHEN =
   'Use it instead of text search to find who uses a function, class or other symbol, and before renaming, deleting or ' +
@@ -36,6 +37,14 @@ export const register: Register = on => {
     const { text } = await next(e)
     return { text: text === null ? null : withoutTool(text, 'LSP') }
   })
+
+  // Our own lookups skip this hook.
+  on('tool.call', { tool: 'LSP' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny !== undefined || ran.isError || !listsUsages(e.operation, ran.result.result)) return ran
+    const notes = await unseen($, session.cwd, { path: e.filePath, line: e.line, character: e.character })
+    return notes.length === 0 ? ran : { ...ran, context: [...(ran.context ?? []), ...notes] }
+  }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const [ran, notes] = await Promise.all([next(e), assist($, session, e.command).catch(() => [])])

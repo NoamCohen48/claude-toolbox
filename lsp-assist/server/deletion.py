@@ -8,6 +8,7 @@ from reading import candidates
 from java import refuse_if_kotlin_uses
 from refactor import carry_out, mentions
 from symbols import Symbol, extent, flat, locate, on_line, one
+from unseen import refuse_if_unknown_uses
 
 MAX_OPENED = 40
 MAX_LISTED = 25
@@ -74,7 +75,9 @@ def delete(client: Client, path: Path, name: str, line: int = None) -> str:
             rows.append(f"  ... and {len(found) - MAX_LISTED} more")
         raise ToolError("\n".join([f"`{name}` or a member of it is still used, so nothing was deleted:", *rows]))
 
-    refuse_if_kotlin_uses(client, (member.names[-1] for member in flat([symbol]) if not member.is_local))
+    members = [member.names[-1] for member in flat([symbol]) if not member.is_local]
+    refuse_if_kotlin_uses(client, members)
+    refuse_if_unknown_uses(client, name, members)
     edit = {"changes": {path.as_uri(): [removal(lines, symbol, first, last)]}}
     change = plan(client.root, edit)
     change.lines = {}  # the title has them

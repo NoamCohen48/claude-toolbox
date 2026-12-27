@@ -81,8 +81,9 @@ Code uses only one server per file type.
 - Kotlin's server only understands files in the source folders of a project it
   loaded, such as Gradle or IntelliJ (`.idea`). For others, and for
   `build.gradle.kts`, `LSP` lookups of usages and `refactor` are refused, and
-  `diagnostics` lists them as not checked. Usages of known code inside such files
-  are still left out.
+  `diagnostics` lists them as not checked. When code
+  elsewhere is looked up or renamed, the files of this kind that mention its name
+  are listed, and `delete` refuses.
 - Each git worktree gets its own server, as its files differ.
 - After an update, a server that is already running keeps the old code until it
   stops. To stop them all: `pkill -f lsp-assist/server/daemon.py`.

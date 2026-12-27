@@ -7,6 +7,7 @@ from client import Client, ToolError
 from edits import Plan, ask_for_edit, check_inside, plan, split_lines
 from java import check_package, folder_for, refuse_if_kotlin_uses
 from symbols import locate
+from unseen import warning
 
 MAX_CHECKED = 20
 MAX_MENTIONS = 15
@@ -75,6 +76,8 @@ def rename(client: Client, path: Path, symbol: str, new_name: str, line: int = N
         raise ToolError(f"The language server can't rename `{symbol}`. Nothing was changed.")
     report = carry_out(client, change, f"Renamed `{symbol}` to `{new_name}` in {len(change.texts)} file(s):", keep_errors=False)
     old_name = symbol.split(".")[-1]
+    if unseen := warning(client, old_name):
+        report += f"\n{unseen}"
     if left := mentions(client, old_name):
         report += f"\n`{old_name}` still appears here, as text or as another symbol. Update what should follow:\n"
         report += "\n".join(left)

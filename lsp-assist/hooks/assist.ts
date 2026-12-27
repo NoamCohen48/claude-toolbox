@@ -3,6 +3,7 @@ import type { EngineInterface } from 'claude-code'
 import { hint, loading, usages } from './notes'
 import { declarations, mentionsCommand, searched } from './search'
 import type { Place } from './search'
+import { unseen } from './unseen'
 
 // A name declared in many places is too common for this to help.
 const MAX_PLACES = 3
@@ -40,7 +41,8 @@ async function lookUp($: EngineInterface, session: Session, place: Place): Promi
     if (ran.deny !== undefined) return undefined
     const text = ran.isError ? String(ran.result) : ran.result.result
     if (/still loading/i.test(text)) return loading(place)
-    return /^Found \d/.test(text) ? usages(place, text) : undefined
+    if (!/^Found \d/.test(text)) return undefined
+    return [usages(place, text), ...(await unseen($, session.cwd, place))].join('\n')
   } catch {
     return undefined
   } finally {

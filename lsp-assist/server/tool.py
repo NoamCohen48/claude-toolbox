@@ -15,7 +15,8 @@ from profiles import PROFILES
 from reading import MAX_FILES as MAX_SEARCHED
 from reading import MAX_SHOWN, candidates, file_outline, in_file, missing
 from refactor import apply_action, list_actions, move_file, rename
-from source_folders import WHY
+from source_folders import WHY, place_of
+from unseen import name_at, warning
 
 MANIFEST = Path(__file__).resolve().parent.parent / ".claude-plugin/plugin.json"
 SERVERS = json.loads(MANIFEST.read_text())["lspServers"]
@@ -144,6 +145,17 @@ def read_symbol(call: dict) -> str:
     return "\n".join(found)
 
 
+def unseen_usages(call: dict) -> str:
+    """For after a lookup of usages, which only succeeds in a known folder."""
+    path, language = source(call["file"])
+    name = name_at(path, call["line"], call["character"])
+    if language != "kotlin" or not name:
+        return ""
+    client = client_for(language, path, READ_PATIENCE)
+    client.known[place_of(path)] = True
+    return warning(client, name)
+
+
 def client_among(clients: dict, path: Path, patience: float = None) -> Client:
     language = language_of(path)
     key = (language, project_root(PROFILES[language], path.parent))
@@ -152,7 +164,8 @@ def client_among(clients: dict, path: Path, patience: float = None) -> Client:
     return clients[key]
 
 
-TOOLS = {"refactor": refactor, "diagnostics": check, "read_symbol": read_symbol}
+TOOLS = {"refactor": refactor, "diagnostics": check, "read_symbol": read_symbol,
+         "unseen_usages": unseen_usages}
 
 
 def main(tool: str) -> None:
