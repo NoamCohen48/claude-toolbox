@@ -10,6 +10,7 @@ from client import Client, ToolError
 from deletion import delete
 from install import InstallError
 from join import project_root
+from kotlin import WHY, knows, refuse_if_unknown
 from profiles import PROFILES
 from reading import MAX_FILES as MAX_SEARCHED
 from reading import MAX_SHOWN, candidates, file_outline, in_file, missing
@@ -53,6 +54,8 @@ def refactor(call: dict) -> str:
     if missing := [name for name in needs.get(operation, ()) if not call.get(name)]:
         raise ToolError(f"{operation} needs {' and '.join(missing)}.")
     client = client_for(language, path)
+    if operation != "moveFile":  # never offered for Kotlin
+        refuse_if_unknown(client, path)
     symbol, line = call.get("symbol"), call.get("line")
     if operation == "rename":
         return rename(client, path, symbol, call["newName"], line)
@@ -83,18 +86,24 @@ def check(call: dict) -> str:
     paths = [path for path in asked if language_of(path)]
     if not paths:
         return "No changed files in a supported language."
-    report, count = [], 0
+    report, count, unknown = [], 0, []
     clients = {}
     for path in paths[:MAX_FILES]:
         if not path.is_file():
             raise ToolError(f"{path} doesn't exist.")
         client = client_among(clients, path)
+        if not knows(client, path):
+            unknown.append(str(path.relative_to(client.root)))
+            continue
         found = [item for item in diagnostics(client, path) if item.get("severity", 1) <= 2]
         count += len(found)
         report += [described(client.root, path, item) for item in found]
-    summary = f"{count} problem(s) in {min(len(paths), MAX_FILES)} file(s) checked."
+    summary = f"{count} problem(s) in {min(len(paths), MAX_FILES) - len(unknown)} file(s) checked."
     if len(paths) > MAX_FILES:
         summary += f" {len(paths) - MAX_FILES} more were not checked."
+    if unknown:
+        what = "these files" if len(unknown) > 1 else "this file"
+        summary += f"\nNot checked, as {WHY.format(what=what)}: {', '.join(unknown)}. Run the build to check."
     if len(report) > MAX_LINES:
         report = [*report[:MAX_LINES], f"... and {len(report) - MAX_LINES} more"]
     return "\n".join([summary, *report])

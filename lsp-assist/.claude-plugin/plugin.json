@@ -1,6 +1,6 @@
 {
   "name": "lsp-assist",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Gets Claude to use language servers, adds renaming and other refactorings, and shares one server between sessions.",
   "author": {
     "name": "noamc"

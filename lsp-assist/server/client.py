@@ -35,6 +35,7 @@ class Client:
         self.texts = {}  # path -> the text the server has
         self.last_id = 0
         self.edits = []  # sent by the server while it runs a command
+        self.known = {}  # folder and extension -> whether Kotlin's server knows the files there
         self.published = {}  # latest diagnostic notification for an open file
         self.conn = join_or_start(language, root, server_command(language))
         self.conn.settimeout(patience)

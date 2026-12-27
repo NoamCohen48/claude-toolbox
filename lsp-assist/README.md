@@ -78,6 +78,10 @@ Code uses only one server per file type.
   version from those installed. Set `JDTLS_JAVA_HOME` to choose the one it runs on.
 - Java code that a build generates in a folder git ignores is only noticed when
   the server starts.
+- Kotlin's server only understands files in the source folders of a project it
+  loaded, such as Gradle or IntelliJ (`.idea`). For others, and
+  for `build.gradle.kts`, `refactor` refuses and `diagnostics` lists them as not
+  checked. `LSP` still answers there, but leaves out usages in other files.
 - Each git worktree gets its own server, as its files differ.
 - After an update, a server that is already running keeps the old code until it
   stops. To stop them all: `pkill -f lsp-assist/server/daemon.py`.
