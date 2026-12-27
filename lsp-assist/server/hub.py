@@ -9,6 +9,7 @@ from disk_changes import DiskChanges
 from documents import Documents, key
 from gradle_model import GradleModel
 from profiles import Profile
+from source_folders import Probe, SourceFolders
 from wire import send
 
 HOLD_LIMIT = 50  # Claude Code drops a request after 60 seconds
@@ -44,6 +45,7 @@ class Request:
     retries: int = 3
     sent_as: int = None
     timer: asyncio.TimerHandle = None
+    probe: Probe = None  # what the server is asked first
 
 
 class Hub:
@@ -60,6 +62,7 @@ class Hub:
         self.clients = set()
         self.documents = Documents(self.notify)
         self.disk = DiskChanges(root, profile.watched) if profile.watched else None
+        self.folders = SourceFolders() if profile.checks_folders else None
         self.is_ready = profile.ready is None
         self.held = []
         self.sent = {}  # our id -> Request
@@ -194,7 +197,24 @@ class Hub:
         self.last_id += 1
         request.sent_as = self.last_id
         self.sent[self.last_id] = request
-        self.to_server({"id": self.last_id, "method": request.method, "params": request.params})
+        method, params = request.method, request.params
+        request.probe = self.folders.probe_for(method, params) if self.folders else None
+        if request.probe:
+            document = request.probe.document
+            self.notify("textDocument/didOpen", {"textDocument": document})
+            method, params = "textDocument/diagnostic", {"textDocument": {"uri": document["uri"]}}
+        self.to_server({"id": self.last_id, "method": method, "params": params})
+
+    def end_probe(self, request: Request) -> None:
+        self.notify("textDocument/didClose", {"textDocument": {"uri": request.probe.document["uri"]}})
+
+    def on_probed(self, request: Request, answer: dict) -> None:
+        if not self.can_look_up():  # the project is loading again
+            self.hold(request)
+        elif refusal := self.folders.learned(request.probe, answer):
+            self.answer(request, error=(REQUEST_FAILED, refusal))
+        else:
+            self.pass_on(request)
 
     def hold(self, request: Request) -> None:
         self.held.append(request)
@@ -219,6 +239,8 @@ class Hub:
             request.timer.cancel()
         elif self.sent.pop(request.sent_as, None):
             self.notify("$/cancelRequest", {"id": request.sent_as})
+            if request.probe:
+                self.end_probe(request)
 
     # From the server
 
@@ -249,6 +271,7 @@ class Hub:
         self.reloading = True
         self.import_tool = None
         self.gradle.cached = None
+        self.folders = SourceFolders()
         self.gradle.key = self.gradle.fingerprint()
         for document in self.documents.open_files.values():
             document.diagnostics = None
@@ -312,10 +335,15 @@ class Hub:
         request = self.sent.pop(message["id"], None)
         if not request:
             return
+        if request.probe:
+            self.end_probe(request)
         # A file changed while the server was working on it.
         if body.get("error", {}).get("code") == CONTENT_MODIFIED and request.retries:
             request.retries -= 1
             asyncio.get_running_loop().call_later(0.3, self.retry, request)
+            return
+        if request.probe and "error" not in body:
+            self.on_probed(request, body.get("result"))
             return
         send(request.client.writer, {"id": request.id, **body})
 

@@ -10,11 +10,12 @@ from client import Client, ToolError
 from deletion import delete
 from install import InstallError
 from join import project_root
-from kotlin import WHY, knows, refuse_if_unknown
+from kotlin import knows, refuse_if_unknown
 from profiles import PROFILES
 from reading import MAX_FILES as MAX_SEARCHED
 from reading import MAX_SHOWN, candidates, file_outline, in_file, missing
 from refactor import apply_action, list_actions, move_file, rename
+from source_folders import WHY
 
 MANIFEST = Path(__file__).resolve().parent.parent / ".claude-plugin/plugin.json"
 SERVERS = json.loads(MANIFEST.read_text())["lspServers"]

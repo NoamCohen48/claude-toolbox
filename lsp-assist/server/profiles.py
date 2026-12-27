@@ -26,6 +26,8 @@ class Profile:
     settings: Callable[[Path], dict] = lambda root: {}
     # For a server that doesn't watch the disk: endings of the files to report.
     watched: tuple = ()
+    # For a server that gives incomplete usages for files outside the project.
+    checks_folders: bool = False
 
 
 def pyright_ready(message: dict) -> Optional[bool]:
@@ -90,5 +92,6 @@ PROFILES = {
         command=["intellij-server", "--stdio"],
         also=("kotlin-lsp",),
         ready=kotlin_ready,
+        checks_folders=True,
     ),
 }

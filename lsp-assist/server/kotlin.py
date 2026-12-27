@@ -1,34 +1,22 @@
-"""Whether Kotlin's server knows a file.
-
-Outside the source folders of the project it loaded, it still answers, but as if
-there were no other files and no errors.
-"""
-import uuid
+"""Keeps the tools from trusting Kotlin's server about files it doesn't know."""
 from pathlib import Path
 
 from client import Client, ToolError
-
-MISTAKE = 'private val {name}: Int = ""\n'
-WHY = ("the Kotlin server doesn't have {what} in a source folder of the project it loaded. Either the "
-       "build doesn't include it, there is no build, or importing the build failed")
+from source_folders import WHY, found_it, place_of, with_mistake
 
 
 def knows(client: Client, path: Path) -> bool:
-    """See if the server finds a mistake in a file next to this one, which only
-    exists in its memory."""
-    place = (path.parent, path.suffix)
     if client.language != "kotlin":
         return True
+    place = place_of(path)
     if place not in client.known:
-        name = f"lspAssist{uuid.uuid4().hex}"
-        document = {"uri": (path.parent / f"{name}{path.suffix}").as_uri()}
-        client.notify("textDocument/didOpen", {"textDocument": {
-            **document, "languageId": "kotlin", "version": 1, "text": MISTAKE.format(name=name)}})
+        document = with_mistake(path)
+        only_uri = {"textDocument": {"uri": document["uri"]}}
+        client.notify("textDocument/didOpen", {"textDocument": document})
         try:
-            answer = client.call("textDocument/diagnostic", {"textDocument": document})
+            client.known[place] = found_it(client.call("textDocument/diagnostic", only_uri))
         finally:
-            client.notify("textDocument/didClose", {"textDocument": document})
-        client.known[place] = bool((answer or {}).get("items"))
+            client.notify("textDocument/didClose", only_uri)
     return client.known[place]
 
 
