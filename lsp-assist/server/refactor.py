@@ -1,5 +1,6 @@
 """The refactorings: rename, move a file, delete, and the server's own code actions."""
 import subprocess
+import time
 from pathlib import Path
 
 from check import described, diagnostics, errors
@@ -11,6 +12,7 @@ from unseen import warning
 
 MAX_CHECKED = 20
 MAX_MENTIONS = 15
+SETTLE_LIMIT = 3  # seconds for a server to notice that a file moved
 
 
 def carry_out(client: Client, change: Plan, title: str, keep_errors: bool = True, also=()) -> str:
@@ -29,7 +31,13 @@ def carry_out(client: Client, change: Plan, title: str, keep_errors: bool = True
     later = [moved.get(path, path) for path in now]
     old_keys = {(str(moved.get(Path(path), path)), *rest) for path, *rest in old_errors}
     try:
-        fresh = [found for key, found in errors(client, later).items() if key not in old_keys]
+        deadline = time.monotonic() + SETTLE_LIMIT
+        while True:
+            fresh = [found for key, found in errors(client, later).items() if key not in old_keys]
+            # Until then, everything in the file seems to be declared twice.
+            if not fresh or not change.moves or time.monotonic() > deadline:
+                break
+            time.sleep(0.3)
         problems = ["  " + described(root, path, item) for path, item in fresh]
         if fresh and not keep_errors:
             raise ToolError("\n".join(["This would cause new errors, so nothing was changed:", *problems]))
