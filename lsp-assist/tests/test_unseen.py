@@ -41,6 +41,10 @@ class UnseenTest(unittest.TestCase):
     def test_a_member_named_like_something_in_a_build_script_can_go(self):
         unseen.refuse_if_unknown_uses(self.client, "Other", ["Other", "id"])
 
+    def test_kotlin_is_always_unknown_to_java(self):
+        self.client.language = "java"
+        self.assertIn("src/B.kt:1:val b = Store()", unseen.warning(self.client, "Store"))
+
     def test_folders_left_unchecked_are_mentioned(self):
         with mock.patch.object(unseen, "MAX_FOLDERS", 1):
             self.assertIn("1 more folder(s)", unseen.warning(self.client, "Store"))

@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 
 from hub import CONTENT_MODIFIED, Hub
 from profiles import Profile
+from source_folders import JavaCheck, KotlinCheck, SourceFolders
 from test_hub import Pipe
 
 FOUND = {"items": [{"message": "mismatch"}]}
@@ -17,7 +18,7 @@ FOUND = {"items": [{"message": "mismatch"}]}
 class SourceFoldersTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.server = Pipe()
-        self.hub = Hub(Profile(["x"], checks_folders=True), Path("/p"), self.server)
+        self.hub = Hub(Profile(["x"], folder_check=KotlinCheck), Path("/p"), self.server)
         self.client = self.hub.join(Pipe())
         self.hub.from_client(self.client, {"id": 0, "method": "initialize", "params": {}})
         self.hub.from_server({"id": 1, "result": {"capabilities": {}}})
@@ -78,6 +79,13 @@ class SourceFoldersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.client.writer.take(), [])
         await asyncio.sleep(0.4)
         again.assert_called_once()
+
+    async def test_java_needs_no_document_for_its_check(self):
+        self.hub.folders = SourceFolders(JavaCheck)
+        asked, = self.ask("/p/src/A.java")
+        self.assertEqual(asked["method"], "workspace/executeCommand")
+        passed, = self.reply(asked, result={"data": [{"path": "/p/src"}]})
+        self.assertEqual(passed["method"], "textDocument/references")
 
     async def test_the_check_ends_when_its_client_leaves(self):
         self.ask()

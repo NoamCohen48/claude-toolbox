@@ -78,10 +78,10 @@ Code uses only one server per file type.
   version from those installed. Set `JDTLS_JAVA_HOME` to choose the one it runs on.
 - Java code that a build generates in a folder git ignores is only noticed when
   the server starts.
-- Kotlin's server only understands files in the source folders of a project it
-  loaded, such as Gradle or IntelliJ (`.idea`). For others, and for
-  `build.gradle.kts`, `LSP` lookups of usages and `refactor` are refused, as are
-  definitions it can't find. `diagnostics` lists the files as not checked. When code
+- Kotlin's and Java's servers only understand files in the source folders of a
+  project they loaded. For others, such as `build.gradle.kts` and Java in Android
+  projects, `LSP` lookups of usages and `refactor` are refused, as are definitions
+  the server can't find. `diagnostics` lists the files as not checked. When code
   elsewhere is looked up or renamed, the files of this kind that mention its name
   are listed, and `delete` refuses.
 - Each git worktree gets its own server, as its files differ.

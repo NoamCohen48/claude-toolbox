@@ -62,7 +62,7 @@ class Hub:
         self.clients = set()
         self.documents = Documents(self.notify)
         self.disk = DiskChanges(root, profile.watched) if profile.watched else None
-        self.folders = SourceFolders() if profile.checks_folders else None
+        self.folders = SourceFolders(profile.folder_check) if profile.folder_check else None
         self.is_ready = profile.ready is None
         self.held = []
         self.sent = {}  # our id -> Request
@@ -207,14 +207,15 @@ class Hub:
         self.to_server({"id": self.last_id, "method": method, "params": params})
 
     def start_probe(self, request: Request) -> None:
-        document = request.probe.document
-        self.notify("textDocument/didOpen", {"textDocument": document})
-        self.ask(request, "textDocument/diagnostic", {"textDocument": {"uri": document["uri"]}})
+        if request.probe.document:
+            self.notify("textDocument/didOpen", {"textDocument": request.probe.document})
+        self.ask(request, request.probe.method, request.probe.params)
 
     def end_probe(self, request: Request) -> None:
-        self.notify("textDocument/didClose", {"textDocument": {"uri": request.probe.document["uri"]}})
+        if request.probe.document:
+            self.notify("textDocument/didClose", {"textDocument": {"uri": request.probe.document["uri"]}})
 
-    def on_probed(self, request: Request, answer: dict) -> None:
+    def on_probed(self, request: Request, answer) -> None:
         if not self.can_look_up():  # the project is loading again
             self.hold(request)
         elif refusal := self.folders.learned(request.probe, answer):
@@ -279,7 +280,7 @@ class Hub:
         self.reloading = True
         self.import_tool = None
         self.gradle.cached = None
-        self.folders = SourceFolders()
+        self.folders = SourceFolders(self.profile.folder_check)
         self.gradle.key = self.gradle.fingerprint()
         for document in self.documents.open_files.values():
             document.diagnostics = None

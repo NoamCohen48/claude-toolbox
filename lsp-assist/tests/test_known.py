@@ -10,17 +10,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 
 import tool
 from client import ToolError
-from kotlin import knows, refuse_if_unknown
+from known import knows, refuse_if_unknown
 
 
-class KotlinTest(unittest.TestCase):
+class KnownTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name).resolve()
         self.open, self.asked = set(), []
         self.client = SimpleNamespace(language="kotlin", root=self.root, known={},
-                                      notify=self.notify, call=self.call)
+                                      notify=self.notify, call=self.call,
+                                      open=lambda path: None)
 
     def notify(self, method, params):
         change = self.open.add if method == "textDocument/didOpen" else self.open.remove
@@ -44,9 +45,18 @@ class KotlinTest(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "Nothing was changed"):
             refuse_if_unknown(self.client, self.root / "tools/A.kt")
 
-    def test_other_languages_are_not_asked(self):
+    def test_java_lists_its_folders(self):
         self.client.language = "java"
-        self.assertTrue(knows(self.client, self.root / "tools/A.java"))
+        self.client.call = lambda method, params: {"data": [{"path": str(self.root / "src/main/java")}]}
+        self.assertTrue(knows(self.client, self.root / "src/main/java/a/b/A.java"))
+        self.assertFalse(knows(self.client, self.root / "tools/A.java"))
+        self.client.known.clear()
+        self.client.call = lambda method, params: {"data": []}
+        self.assertFalse(knows(self.client, self.root / "src/main/java/A.java"))
+
+    def test_other_languages_are_not_asked(self):
+        self.client.language = "python"
+        self.assertTrue(knows(self.client, self.root / "tools/A.py"))
         self.assertEqual(self.asked, [])
 
     def test_diagnostics_name_what_was_not_checked(self):

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from jdks import java_options
+from source_folders import JavaCheck, KotlinCheck
 
 
 @dataclass(frozen=True)
@@ -26,8 +27,9 @@ class Profile:
     settings: Callable[[Path], dict] = lambda root: {}
     # For a server that doesn't watch the disk: endings of the files to report.
     watched: tuple = ()
-    # For a server that gives incomplete usages for files outside the project.
-    checks_folders: bool = False
+    # For a server that gives incomplete usages for files outside the project:
+    # how to find out whether it knows a file.
+    folder_check: Optional[type] = None
 
 
 def pyright_ready(message: dict) -> Optional[bool]:
@@ -86,12 +88,13 @@ PROFILES = {
         options=java_options(),
         watched=(".java", ".gradle", ".gradle.kts", ".properties", ".versions.toml", "pom.xml"),
         ready=java_ready,
+        folder_check=JavaCheck,
     ),
     # Its own --multi-client mode loads the project again for every client.
     "kotlin": Profile(
         command=["intellij-server", "--stdio"],
         also=("kotlin-lsp",),
         ready=kotlin_ready,
-        checks_folders=True,
+        folder_check=KotlinCheck,
     ),
 }

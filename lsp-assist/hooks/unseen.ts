@@ -1,10 +1,10 @@
-/** Usages in Kotlin files the language server doesn't know, which it leaves out. */
+/** Usages in Kotlin and Java files the language server doesn't know, which it leaves out. */
 import type { EngineInterface } from 'claude-code'
 
 import type { Place } from './search'
 
 const TIMEOUT_MS = 20_000
-const FAILED = "Couldn't check whether there are usages in files that the Kotlin server doesn't know."
+const FAILED = "Couldn't check whether there are usages in files that the language server doesn't know."
 
 /** Whether an LSP answer is about usages, and not an error. */
 export const listsUsages = (operation: string, answer: string) =>
@@ -12,7 +12,7 @@ export const listsUsages = (operation: string, answer: string) =>
 
 /** A note on the files that mention the symbol, if there are any. */
 export async function unseen($: EngineInterface, cwd: string, place: Omit<Place, 'symbol'>): Promise<string[]> {
-  if (!/\.kts?$/.test(place.path)) return []
+  if (!/\.(kts?|java)$/.test(place.path)) return []
   try {
     const { exitCode, stdout } = await $.process.run([`${$.plugin.root}/bin/lsp-tool`, 'unseen_usages'], {
       cwd,

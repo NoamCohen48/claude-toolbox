@@ -10,12 +10,12 @@ from client import Client, ToolError
 from deletion import delete
 from install import InstallError
 from join import project_root
-from kotlin import knows, refuse_if_unknown
+from known import knows, refuse_if_unknown, why_unknown
 from profiles import PROFILES
 from reading import MAX_FILES as MAX_SEARCHED
 from reading import MAX_SHOWN, candidates, file_outline, in_file, missing
 from refactor import apply_action, list_actions, move_file, rename
-from source_folders import WHY, place_of
+from source_folders import place_of
 from unseen import name_at, warning
 
 MANIFEST = Path(__file__).resolve().parent.parent / ".claude-plugin/plugin.json"
@@ -56,8 +56,7 @@ def refactor(call: dict) -> str:
     if missing := [name for name in needs.get(operation, ()) if not call.get(name)]:
         raise ToolError(f"{operation} needs {' and '.join(missing)}.")
     client = client_for(language, path)
-    if operation != "moveFile":  # never offered for Kotlin
-        refuse_if_unknown(client, path)
+    refuse_if_unknown(client, path)
     symbol, line = call.get("symbol"), call.get("line")
     if operation == "rename":
         return rename(client, path, symbol, call["newName"], line)
@@ -88,24 +87,25 @@ def check(call: dict) -> str:
     paths = [path for path in asked if language_of(path)]
     if not paths:
         return "No changed files in a supported language."
-    report, count, unknown = [], 0, []
+    report, count, unknown = [], 0, {}
     clients = {}
     for path in paths[:MAX_FILES]:
         if not path.is_file():
             raise ToolError(f"{path} doesn't exist.")
         client = client_among(clients, path)
+        client.open(path)
         if not knows(client, path):
-            unknown.append(str(path.relative_to(client.root)))
+            unknown.setdefault(client.language, []).append(str(path.relative_to(client.root)))
             continue
         found = [item for item in diagnostics(client, path) if item.get("severity", 1) <= 2]
         count += len(found)
         report += [described(client.root, path, item) for item in found]
-    summary = f"{count} problem(s) in {min(len(paths), MAX_FILES) - len(unknown)} file(s) checked."
+    summary = f"{count} problem(s) in {min(len(paths), MAX_FILES) - sum(map(len, unknown.values()))} file(s) checked."
     if len(paths) > MAX_FILES:
         summary += f" {len(paths) - MAX_FILES} more were not checked."
-    if unknown:
-        what = "these files" if len(unknown) > 1 else "this file"
-        summary += f"\nNot checked, as {WHY.format(what=what)}: {', '.join(unknown)}. Run the build to check."
+    for language, names in unknown.items():
+        why = why_unknown(language, "these files" if len(names) > 1 else "this file")
+        summary += f"\nNot checked, as {why}: {', '.join(names)}. Run the build to check."
     if len(report) > MAX_LINES:
         report = [*report[:MAX_LINES], f"... and {len(report) - MAX_LINES} more"]
     return "\n".join([summary, *report])
@@ -149,7 +149,7 @@ def unseen_usages(call: dict) -> str:
     """For after a lookup of usages, which only succeeds in a known folder."""
     path, language = source(call["file"])
     name = name_at(path, call["line"], call["character"])
-    if language != "kotlin" or not name:
+    if not PROFILES[language].folder_check or not name:
         return ""
     client = client_for(language, path, READ_PATIENCE)
     client.known[place_of(path)] = True
