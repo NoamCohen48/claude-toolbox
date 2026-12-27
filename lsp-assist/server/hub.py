@@ -194,16 +194,22 @@ class Hub:
             self.early.append(message)
 
     def pass_on(self, request: Request) -> None:
+        request.probe = self.folders.probe_for(request.method, request.params) if self.folders else None
+        if request.probe:
+            self.start_probe(request)
+        else:
+            self.ask(request, request.method, request.params)
+
+    def ask(self, request: Request, method: str, params) -> None:
         self.last_id += 1
         request.sent_as = self.last_id
         self.sent[self.last_id] = request
-        method, params = request.method, request.params
-        request.probe = self.folders.probe_for(method, params) if self.folders else None
-        if request.probe:
-            document = request.probe.document
-            self.notify("textDocument/didOpen", {"textDocument": document})
-            method, params = "textDocument/diagnostic", {"textDocument": {"uri": document["uri"]}}
         self.to_server({"id": self.last_id, "method": method, "params": params})
+
+    def start_probe(self, request: Request) -> None:
+        document = request.probe.document
+        self.notify("textDocument/didOpen", {"textDocument": document})
+        self.ask(request, "textDocument/diagnostic", {"textDocument": {"uri": document["uri"]}})
 
     def end_probe(self, request: Request) -> None:
         self.notify("textDocument/didClose", {"textDocument": {"uri": request.probe.document["uri"]}})
@@ -213,6 +219,8 @@ class Hub:
             self.hold(request)
         elif refusal := self.folders.learned(request.probe, answer):
             self.answer(request, error=(REQUEST_FAILED, refusal))
+        elif request.probe.answer:
+            send(request.client.writer, {"id": request.id, **request.probe.answer})
         else:
             self.pass_on(request)
 
@@ -345,6 +353,11 @@ class Hub:
         if request.probe and "error" not in body:
             self.on_probed(request, body.get("result"))
             return
+        if self.folders and not request.probe:
+            request.probe = self.folders.probe_after(request.method, request.params, body)
+            if request.probe:
+                self.start_probe(request)
+                return
         send(request.client.writer, {"id": request.id, **body})
 
     def retry(self, request: Request) -> None:

@@ -50,6 +50,24 @@ class SourceFoldersTest(unittest.IsolatedAsyncioTestCase):
                              ["textDocument/didClose"])
             self.assertIn("A.kt", self.client.writer.take()[0]["error"]["message"])
 
+    async def test_a_definition_that_is_found_is_not_checked(self):
+        asked, = self.ask(method="textDocument/definition")
+        self.assertEqual(self.reply(asked, result=["place"]), [])
+        self.assertEqual(self.client.writer.take()[0]["result"], ["place"])
+
+    async def test_a_definition_not_found_in_an_unknown_folder_is_refused(self):
+        asked, = self.ask(method="textDocument/definition")
+        _, check = self.reply(asked, result=[])
+        self.assertEqual(check["method"], "textDocument/diagnostic")
+        self.reply(check, result={"items": []})
+        self.assertIn("no definitions in other files", self.client.writer.take()[0]["error"]["message"])
+
+    async def test_a_definition_not_found_in_a_known_folder_stays_so(self):
+        asked, = self.ask(method="textDocument/definition")
+        _, check = self.reply(asked, result=[])
+        self.assertEqual([m["method"] for m in self.reply(check, result=FOUND)], ["textDocument/didClose"])
+        self.assertEqual(self.client.writer.take()[0]["result"], [])
+
     async def test_other_lookups_are_not_checked(self):
         self.assertEqual([m["method"] for m in self.ask(method="textDocument/hover")], ["textDocument/hover"])
 

@@ -11,6 +11,7 @@ from urllib.parse import unquote, urlparse
 
 USAGES = ("textDocument/references", "textDocument/implementation", "textDocument/prepareCallHierarchy",
           "callHierarchy/incomingCalls", "callHierarchy/outgoingCalls")
+DEFINITION = "textDocument/definition"  # right when it finds something
 WHY = ("the Kotlin server doesn't have {what} in a source folder of the project it loaded. Either the "
        "build doesn't include it, there is no build, or importing the build failed")
 
@@ -34,6 +35,7 @@ def found_it(answer: dict) -> bool:
 class Probe:
     path: Path  # the file a client asked about
     document: dict
+    answer: dict = None  # the server's empty one, when that raised the question
 
 
 class SourceFolders:
@@ -45,13 +47,20 @@ class SourceFolders:
 
     def probe_for(self, method: str, params) -> Probe:
         """What to ask before this request, if anything."""
-        if method not in USAGES:
+        return self.probe(params) if method in USAGES else None
+
+    def probe_after(self, method: str, params, body: dict) -> Probe:
+        """What to ask before passing on this answer, if anything."""
+        if method != DEFINITION or "error" in body or body.get("result"):
             return None
+        return self.probe(params, body)
+
+    def probe(self, params, answer: dict = None) -> Probe:
         uri = (params.get("textDocument") or params.get("item") or {}).get("uri", "")
         path = Path(unquote(urlparse(uri).path))
         if not uri.startswith("file:") or place_of(path) in self.known:
             return None
-        return Probe(path, with_mistake(path))
+        return Probe(path, with_mistake(path), answer)
 
     def learned(self, probe: Probe, answer: dict) -> str:
         """Why the request should be refused, if so."""
@@ -59,4 +68,5 @@ class SourceFolders:
             self.known.add(place_of(probe.path))
             return None
         why = WHY.format(what=probe.path.name)
-        return f"No answer, as {why}. It would leave out usages, so search the text instead."
+        flaw = "It finds no definitions in other files there" if probe.answer else "It would leave out usages"
+        return f"No answer, as {why}. {flaw}, so search the text instead."
