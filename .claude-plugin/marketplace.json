@@ -11,9 +11,20 @@
       "description": "Move instructions you choose out of the context until Claude needs them."
     },
     {
-      "name": "lsp-assist",
-      "source": "./lsp-assist",
-      "description": "Get Claude to use language servers, with renaming and other refactorings. Needs Python."
+      "name": "lspool",
+      "source": {
+        "source": "github",
+        "repo": "NoamCohen48/lspool"
+      },
+      "description": "One pool of language servers for all your sessions, with renaming and other refactorings. Needs Python."
+    },
+    {
+      "name": "repository-navigator",
+      "source": {
+        "source": "github",
+        "repo": "NoamCohen48/repository-navigator"
+      },
+      "description": "Code navigation over MCP, from text search to CodeQL. Needs the repository-navigator command."
     },
     {
       "name": "skill-folders",
