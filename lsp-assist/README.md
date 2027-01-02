@@ -71,8 +71,9 @@ Code uses only one server per file type.
 - Untyped Python and JavaScript can use a symbol in ways no language server sees.
   `delete` lists where the name still appears, so look at that.
 - Python uses the project's `.venv` or `venv` when there is one.
-- Java usages in Kotlin code are invisible to the Java server, and the other way
-  round. `refactor` refuses to change a Java name that also appears in Kotlin files.
+- The Java server doesn't see usages in Kotlin code, so `refactor` refuses to change
+  a Java name that also appears in Kotlin files. Kotlin's server does see usages in
+  Java code. It refuses to rename those.
 - The Java server loads the project again on each start, as it can miss usages
   when it relies on what it saved before. It picks a JDK that fits your Gradle
   version from those installed. Set `JDTLS_JAVA_HOME` to choose the one it runs on.

@@ -171,8 +171,9 @@ adds a step.
   don't offer it.
 - **Rust** errors are those of `rust-analyzer`. `cargo check` finds more.
 - **A Rust type with its own `impl` block** counts as used, so `delete` refuses it.
-- **Mixed Java and Kotlin** projects have two servers that don't see each other's
-  usages. Changes to a Java name that Kotlin mentions are refused.
+- **Mixed Java and Kotlin** projects have two servers. Java's doesn't see usages in
+  Kotlin, so changes to a Java name that Kotlin mentions are refused. Kotlin's does
+  see usages in Java, but can't rename them.
 - **Kotlin** takes a minute or more each time its server starts, as Gradle sets up
   the project again. Outlines work before that.
 - **macOS** is untested, and Kotlin's server isn't installed there.
