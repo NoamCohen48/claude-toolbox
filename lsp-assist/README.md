@@ -30,7 +30,7 @@ An edit is made in every file or in none, and never outside the project or in
 files git ignores. Claude Code asks for permission as it does for other tools.
 
 [How this compares](docs/comparison.md) with the built-in tool, Serena and Pi
-Lens, and what was left out.
+Lens, and what was left out. [What is left to do](docs/follow-up.md).
 
 ## Install
 
